@@ -125,8 +125,7 @@ class UsbDiscoveryPage extends StatelessWidget {
                         onTap: () => (isSelected || isConnectingThis)
                             ? null
                             // Pass the flag here ⬇️
-                            : controller.connectToDevice(device,
-                                vciType:""),
+                            : controller.connectToDevice(device,index),
                         child: isConnectingThis
                             ? const SizedBox(
                                 width: 40,
