@@ -283,7 +283,7 @@ class TerminalController extends GetxController {
           int frameLength = cleanInput.length ~/ 2;
           
           // Display the data intent (e.g. 10 03)
-          addLog("TX > $cleanInput", Colors.white);
+         // addLog("TX > $cleanInput", Colors.white);
 
           ResponseArrayStatus result = await dongleComm!.can2xTxRx1(frameLength, cleanInput);
 

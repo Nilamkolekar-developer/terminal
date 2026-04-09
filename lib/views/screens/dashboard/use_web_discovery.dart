@@ -211,8 +211,9 @@ class UsbDeviceList extends StatelessWidget {
                   ),
                   onPressed: controller.isLoading.value || isThisConnected
                       ? null
-                      : () => controller.connectToUsb(address,
-                          isRP1210: true, vciType: ""),
+                      : () => controller.connectToUsb(
+                            address,
+                          ),
                   child: controller.isLoading.value &&
                           (controller.selectedAddress.value == address)
                       ? const SizedBox(
