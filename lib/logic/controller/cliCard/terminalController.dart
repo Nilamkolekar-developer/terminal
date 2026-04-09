@@ -234,8 +234,10 @@ class TerminalController extends GetxController {
         int valuePos = cleanInput.toUpperCase().indexOf(keyHex) + keyHex.length;
         String selectedId = selectedChannel.value;
         String newChanHex = hex.encode(ascii.encode(selectedId)).toUpperCase();
-        cleanInput = cleanInput.replaceRange(valuePos, cleanInput.length, newChanHex);
-        addLog("Injected Channel: $selectedId (Hex: 0x$newChanHex)", Colors.cyan);
+        cleanInput =
+            cleanInput.replaceRange(valuePos, cleanInput.length, newChanHex);
+        addLog(
+            "Injected Channel: $selectedId (Hex: 0x$newChanHex)", Colors.cyan);
       } catch (e) {
         debugPrint("Channel injection failed: $e");
       }
@@ -260,7 +262,8 @@ class TerminalController extends GetxController {
               ? DWCommandId.clientConnect
               : DWCommandId.sendCommand;
 
-          Uint8List fullPacket = dongleComm!.getRP1210Command(cmd.value, payload);
+          Uint8List fullPacket =
+              dongleComm!.getRP1210Command(cmd.value, payload);
 
           // Update internal logic for filters/flow control
           if (cleanInput.startsWith("0009") && payload.length >= 12) {
@@ -272,20 +275,20 @@ class TerminalController extends GetxController {
 
           addLog("TX (SYS) > ${formatHex(fullPacket)}", Colors.white);
           Uint8List? resp = await comm.sendCommand(fullPacket);
-          if (resp != null) addLog("RX < ${formatHex(resp)}", Colors.greenAccent);
+          if (resp != null)
+            addLog("RX < ${formatHex(resp)}", Colors.greenAccent);
         } else {
           // Standard RP1210 Data Transmission
           if (dongleComm!.txArray.isEmpty) {
-            addLog("ERROR: TX/RX IDs not set. Send Filter/FlowControl first.", Colors.orange);
+            addLog("ERROR: TX/RX IDs not set. Send Filter/FlowControl first.",
+                Colors.orange);
             return;
           }
 
           int frameLength = cleanInput.length ~/ 2;
-          
-          // Display the data intent (e.g. 10 03)
-          addLog("TX > $cleanInput", Colors.white);
 
-          ResponseArrayStatus result = await dongleComm!.can2xTxRx1(frameLength, cleanInput);
+          ResponseArrayStatus result =
+              await dongleComm!.can2xTxRx1(frameLength, cleanInput);
 
           // 🔥 Display the FULL Wrapped Packet (Header + CRC) on screen
           if (result.sentBytes != null) {
@@ -293,27 +296,31 @@ class TerminalController extends GetxController {
           }
 
           if (result.ecuResponse != null) {
-            addLog("RX < ${formatHex(result.ecuResponse!)}", Colors.greenAccent);
+            addLog(
+                "RX < ${formatHex(result.ecuResponse!)}", Colors.greenAccent);
           }
         }
-      } 
+      }
       // PATH 2: CAN2x Header 0x40 Mode
       else if (headerValue == 0x40) {
-        String hexChan = int.parse(selectedChannel.value).toRadixString(16).padLeft(2, '0');
+        String hexChan =
+            int.parse(selectedChannel.value).toRadixString(16).padLeft(2, '0');
         dongleComm!.isChannel = true;
         dongleComm!.channelId = hexChan;
 
         int frameLength = cleanInput.length ~/ 2;
-        ResponseArrayStatus result = await dongleComm!.can2xTxRx1(frameLength, cleanInput);
+        ResponseArrayStatus result =
+            await dongleComm!.can2xTxRx1(frameLength, cleanInput);
 
         if (result.sentBytes != null) {
           addLog("TX FULL > ${formatHex(result.sentBytes!)}", Colors.white);
         }
 
         if (result.ecuResponse != null) {
-          addLog("RX < ${formatHex(result.actualDataBytes!)}", Colors.greenAccent);
+          addLog(
+              "RX < ${formatHex(result.actualDataBytes!)}", Colors.greenAccent);
         }
-      } 
+      }
       // PATH 3: Standard Wrapped Packet (WiFi/USB)
       else {
         Uint8List rawPayload = hexToBytes(cleanInput);
@@ -330,7 +337,8 @@ class TerminalController extends GetxController {
 
         Uint8List? resp = await comm.sendCommand(finalPacket);
         if (resp != null) {
-          addLog("RX (LEN: ${resp.length}) < ${formatHex(resp)}", Colors.greenAccent);
+          addLog("RX (LEN: ${resp.length}) < ${formatHex(resp)}",
+              Colors.greenAccent);
         }
       }
     } catch (e) {
@@ -352,11 +360,6 @@ class TerminalController extends GetxController {
         .replaceAllMapped(RegExp(r".{2}"), (match) => "${match.group(0)} ")
         .trim();
   }
-
-  // void onDataReceived(Uint8List data) {
-  //   String hexResponse = comm.bytesToHex(data);
-  //   addLog("RX < $hexResponse", Colors.greenAccent);
-  // }
 
   Uint8List hexToBytes(String hex) {
     if (hex.length % 2 != 0) hex = '0$hex';
@@ -383,17 +386,35 @@ class TerminalController extends GetxController {
   }
 
   RxBool isRp1210 = false.obs;
-  disconnectDevice() {
-    print("🔎 Disconnect Mode = ${isRp1210.value}");
-    print("🔎 Controller hash: ${hashCode}");
+  // disconnectDevice() {
+  //   print("🔎 Disconnect Mode = ${isRp1210.value}");
+  //   print("🔎 Controller hash: ${hashCode}");
+  //   if (isRp1210.value) {
+  //     print("➡ RP1210 Disconnect");
+  //     dongleComm?.rp1210ClientDisconnect();
+  //   } else {
+  //     print("➡ Standard Reset");
+  //    comm.disconnectVCI();
+  //   }
+  // }
+   disconnectDevice() async {
+  print("🔎 Disconnect Mode = ${isRp1210.value}");
+  
+  try {
     if (isRp1210.value) {
       print("➡ RP1210 Disconnect");
-      dongleComm?.rp1210ClientDisconnect();
+      await dongleComm?.rp1210ClientDisconnect();
     } else {
       print("➡ Standard Reset");
-      dongleComm?.resetDongle();
+      await comm.disconnectVCI();
     }
+  } catch (e) {
+    print("Error during disconnect: $e");
   }
+
+  // 🔥 IMPORTANT: Navigate back to the previous page (JobCardDetails)
+  Get.back(); 
+}
 
   TerminalController() {
     print("🆕 TerminalController CREATED: ${hashCode}");

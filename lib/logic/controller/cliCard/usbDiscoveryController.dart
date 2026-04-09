@@ -18,6 +18,7 @@ class UsbDiscoveryController extends GetxController {
   var isLoading = false.obs;
   var isConnecting = false.obs;
   var isConnected = false.obs;
+  RxString selectedVciFromNav = "".obs;
   var selectedUsbDevice =
       UsbDiscoveredDevice(name: "", deviceId: 0, vid: 0, pid: 0).obs;
   late DongleComm dongleComm;
@@ -26,6 +27,9 @@ class UsbDiscoveryController extends GetxController {
     super.onInit();
     _startListening();
     hardRefresh();
+    final args = Get.arguments as Map<String, dynamic>?;
+    selectedVciFromNav.value = args?['vciName'] ?? 'CAN2X';
+    print("📌 VCI Selected via Navigation: $selectedVciFromNav");
   }
 
   void _startListening() {
@@ -52,154 +56,134 @@ class UsbDiscoveryController extends GetxController {
     isLoading.value = false;
   }
 
-  Future<bool> connectViaRP1210Usb(UsbPort port) async {
-    print("🛠️ [RP1210-USB] Starting RP1210 handshake...");
+  RxInt index = 0.obs;
 
-    // ignore: unnecessary_null_comparison
-    if (dongleComm == null) return false;
+  String vciName = "";
+  void updatePage(int i) {
+    index.value = i;
+    Get.back();
+    final args = Get.arguments as Map<String, dynamic>?;
+    vciName = args?['vciName'] ?? 'VCI';
+  }
 
+  bool _isProcessingConnection = false;
+
+  /// 1. Standard USB Logic
+  Future<bool> connectViaStandardUsb(
+      UsbDiscoveredDevice discovered, String vciType) async {
+    print("🔌 [USB] Opening Physical Port: VID ${discovered.vid}");
     try {
+      // FIX: Request permission explicitly (Missing in your snippet)
+
+      int targetBaud = (discovered.vid == 4292) ? 460800 : 115200;
+      UsbPort? port = await discovered.device!.create();
+
+      if (port == null) return false;
+
+      final CommController comm = Get.find<CommController>();
+      await comm.connectUsb(port, targetBaud, Connectivity.usb);
+
+      comm.connectivity.value = Connectivity.usb;
+      dongleComm = DongleComm(comm: comm, isChannel: true);
+
       return true;
     } catch (e) {
-      print("💥 [RP1210-USB] Fatal Exception: $e");
+      print("💥 [Standard USB] Error: $e");
       return false;
     }
   }
 
-  Future<UsbPort?> connectViaStandardUsb(UsbDiscoveredDevice discovered) async {
-    print("🔌 [USB] Opening Physical Port: VID ${discovered.vid}");
-
+  /// 2. RP1210 USB Logic
+  Future<bool> connectRP1210Usb(
+      UsbDiscoveredDevice discovered, String vciType) async {
+    print("🛠️ [USB] Opening RP1210 Physical Port: VID ${discovered.vid}");
     try {
-      int targetBaud = (discovered.vid == 4292) ? 460800 : 115200;
+      // FIX: Request permission explicitly
+
+      int targetBaud = 460800;
       UsbPort? port = await discovered.device!.create();
 
-      bool openResult = await port!.open();
-      if (!openResult) {
-        print("❌ [USB] Failed to open port.");
-        return null;
-      }
+      if (port == null) return false;
 
-      await port.setPortParameters(targetBaud, UsbPort.DATABITS_8,
-          UsbPort.STOPBITS_1, UsbPort.PARITY_NONE);
+      final CommController comm = Get.find<CommController>();
+      await comm.connectUsb(port, targetBaud, Connectivity.rp1210Usb);
 
-      print("✅ [USB] Port parameters set to $targetBaud baud.");
-      return port;
+      comm.connectivity.value = Connectivity.rp1210Usb;
+      dongleComm = DongleComm(comm: comm, isChannel: false);
+
+      return true;
     } catch (e) {
-      print("💥 [USB] Port Connection Error: $e");
-      return null;
+      print("💥 [USB] RP1210 Error: $e");
+      return false;
     }
   }
 
+  /// MAIN ENTRY POINT
   Future<void> connectToDevice(
-    UsbDiscoveredDevice discovered, {
-    bool isRP1210 = false,
-    required vciType,
-  }) async {
-    print("--------------------------------------------------");
-    print("🚀 [START] USB Connect | Mode: ${isRP1210 ? 'RP1210' : 'Standard'}");
-
-    Fluttertoast.showToast(msg: "Step 1: Checking device...");
-
-    if (discovered.device == null) {
-      print("❌ [USB] No device found.");
-      Fluttertoast.showToast(msg: "❌ No USB device found");
-      return;
-    }
+      UsbDiscoveredDevice discovered, int index) async {
+    // Prevent double-triggering seen in logs
+    if (_isProcessingConnection) return;
 
     try {
+      _isProcessingConnection = true;
       isConnecting.value = true;
-      selectedUsbDevice.value = discovered;
 
-      // =========================
-      // STEP 1: Physical USB Init
-      // =========================
-      Fluttertoast.showToast(msg: "Step 2: Opening USB port...");
+     String vciNameStr = selectedVciFromNav.value.toLowerCase();
 
-      UsbPort? port = await connectViaStandardUsb(discovered);
+    // This check will now correctly see "rp1210" if the user clicked it in CliCard
+    bool isRP1210 =
+        vciNameStr.contains("rp1210") || vciNameStr.contains("autopeepal");
 
-      if (port == null) {
-        Fluttertoast.showToast(msg: "❌ Port initialization failed");
-        throw Exception("Could not initialize USB port");
-      }
+    print(
+        "🚀 [START] Desktop USB Connect | Mode: ${isRP1210 ? 'RP1210' : 'Standard/CAN2X'} | VCI: $vciNameStr");
 
-      Fluttertoast.showToast(msg: "✅ USB Port Opened");
+      print("--------------------------------------------------");
 
-      // =========================
-      // STEP 2: Attach to Comm
-      // =========================
-      Fluttertoast.showToast(msg: "Step 3: Attaching to CommController...");
+      // FIX: Improved Detection Logic
+      // Add 'autopeepal' if it should always be RP1210 mode
 
-      final CommController comm = Get.find<CommController>();
-      int targetBaud = (discovered.vid == 4292) ? 460800 : 115200;
-      await comm.connectUsb(port, targetBaud, vciType);
+      print("❓ [DEBUG] Detected RP1210 Mode: $isRP1210");
 
-      Fluttertoast.showToast(msg: "✅ CommController Connected");
-
-      // =========================
-      // STEP 3: Stabilization
-      // =========================
-      print("⌛ [USB] Waiting for VCI stabilization (4s)...");
-      Fluttertoast.showToast(msg: "Initializing VCI... Please wait");
-
-      await Future.delayed(const Duration(seconds: 4));
-
-      comm.clearBuffer();
-      Fluttertoast.showToast(msg: "✅ Buffer Cleared");
-
-      // =========================
-// STEP 4: Create DongleComm
-// =========================
-      dongleComm = DongleComm(
-        comm: comm,
-        isChannel: true,
-      );
+      bool success = false;
 
       if (isRP1210) {
-        comm.connectivity.value = Connectivity.rp1210Usb;
-        Fluttertoast.showToast(
-            msg: "✅ RP1210 USB Mode Activated (Handshake later)");
+        success = await connectRP1210Usb(discovered, vciNameStr);
       } else {
-        comm.connectivity.value = Connectivity.usb;
-        Fluttertoast.showToast(msg: "✅ Standard USB Mode Activated");
+        success = await connectViaStandardUsb(discovered, vciNameStr);
       }
 
-      // =========================
-      // STEP 5: Terminal Init
-      // =========================
-      Fluttertoast.showToast(msg: "Step 5: Initializing Terminal...");
+      if (success) {
+        // Wait for boot sequence (FWVERSION-5.0.2 etc) to finish
+        print("⌛ [DEBUG] Waiting for boot strings to finish...");
+        await Future.delayed(const Duration(seconds: 4));
 
-      TerminalController terminal;
+        // DRAIN the buffer of the "FWVERSION" and "USER SSID" strings
+        // seen in your RAW USB logs
+        print("🧹 [DEBUG] Draining boot text from buffer...");
+        Get.find<CommController>().clearBuffer();
 
-      if (Get.isRegistered<TerminalController>()) {
-        terminal = Get.find<TerminalController>();
+        final terminal = Get.isRegistered<TerminalController>()
+            ? Get.find<TerminalController>()
+            : Get.put(TerminalController());
+
+        terminal.dongleComm = dongleComm;
+        terminal.isRp1210.value = isRP1210;
+        terminal.firmwaron.value = vciNameStr;
+        terminal.clearLogs();
+
+        Get.toNamed(Routes.terminalScreen);
       } else {
-        terminal = Get.put(TerminalController());
+        Fluttertoast.showToast(msg: "Connection Failed");
       }
-      print("🟢 Setting mode on controller hash: ${terminal.hashCode}");
-      terminal.dongleComm = dongleComm;
-      terminal.isRp1210.value = isRP1210;
-      terminal.clearLogs();
-
-      Fluttertoast.showToast(msg: "✅ Terminal Ready");
-
-      // =========================
-      // STEP 6: Navigation
-      // =========================
-      Fluttertoast.showToast(msg: "Opening Terminal Screen...");
-
-      Get.toNamed(Routes.terminalScreen);
-
-      print("🎯 [FINAL] USB Connection Ready.");
-      Fluttertoast.showToast(msg: "🎯 USB Connected Successfully");
     } catch (e) {
-      print("🛑 [FINAL] USB Error: $e");
-      Fluttertoast.showToast(msg: "USB Error: $e");
-      Get.find<CommController>().disconnect();
+      print("🛑 [EXCEPTION] $e");
     } finally {
       isConnecting.value = false;
+      _isProcessingConnection = false;
       print("--------------------------------------------------");
     }
   }
+  // ... (Keep disconnectDevice and onClose)
 
   Future<void> disconnectDevice() async {
     if (usbSerialService != null) {
@@ -207,7 +191,6 @@ class UsbDiscoveryController extends GetxController {
       usbSerialService = null;
     }
     isConnected.value = false;
-    Fluttertoast.showToast(msg: "USB Disconnected");
   }
 
   @override

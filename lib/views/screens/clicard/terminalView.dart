@@ -42,7 +42,7 @@ class TerminalView extends StatelessWidget {
             icon: const Icon(Icons.link_off, color: Colors.white),
             onPressed: () async {
               await controller.disconnectDevice(); // create this in controller
-              Get.offAllNamed(Routes.jobCardDetails);
+              Get.offAllNamed(Routes.cliCard);
             },
             tooltip: "Disconnect",
           ),
