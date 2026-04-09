@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:ap_dongle_comm/utils/enums/connectivity.dart';
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:convert/convert.dart';
 import 'package:ap_dongle_comm/utils/commController.dart';
@@ -107,29 +108,64 @@ RxString selectedVciFromNav = "".obs;
     }
   }
 
+  // Future<void> connectToDevice(DiscoveredService service, int index) async {
+  //   try {
+  //     isLoading.value = true;
+
+  //      String vciNameStr = selectedVciFromNav.value.toLowerCase();
+
+  //     print("🚀 VCI DETECTED: $vciName");
+
+  //     bool isRP1210 = vciNameStr.contains("rp1210");
+  //     bool isCAN2X = vciNameStr.contains("can") || vciNameStr.contains("can2x");
+
+  //     bool success = false;
+
+  //     if (isRP1210) {
+  //       success = await connectViaRP1210(service, vciNameStr);
+  //     } else if (isCAN2X) {
+  //       success = await connectViaStandardWifi(service, vciNameStr);
+  //     } else {
+  //       // fallback
+  //       success = await connectViaStandardWifi(service, vciNameStr);
+  //     }
+
+  //     if (success) {
+  //       final terminal = Get.isRegistered<TerminalController>()
+  //           ? Get.find<TerminalController>()
+  //           : Get.put(TerminalController());
+
+  //       terminal.dongleComm = dongleComm;
+  //       terminal.isRp1210.value = isRP1210;
+  //       terminal.firmwaron.value = vciNameStr;
+
+  //       Get.toNamed(Routes.terminalScreen);
+  //     }
+  //   } catch (e) {
+  //     print("❌ Connection Exception: $e");
+  //   } finally {
+  //     isLoading.value = false;
+  //   }
+  // }
   Future<void> connectToDevice(DiscoveredService service, int index) async {
     try {
-      isLoading.value = true;
-
-       String vciNameStr = selectedVciFromNav.value.toLowerCase();
-
-      print("🚀 VCI DETECTED: $vciName");
-
-      bool isRP1210 = vciNameStr.contains("rp1210");
-      bool isCAN2X = vciNameStr.contains("can") || vciNameStr.contains("can2x");
-
+      isLoading.value = true; // Shows the loading overlay
+      
+      String vciNameStr = selectedVciFromNav.value.toLowerCase();
+      bool isRP1210 = vciNameStr.contains("rp1210") || vciNameStr.contains("autopeepal");
       bool success = false;
 
+      // Connection Routing
       if (isRP1210) {
         success = await connectViaRP1210(service, vciNameStr);
-      } else if (isCAN2X) {
-        success = await connectViaStandardWifi(service, vciNameStr);
       } else {
-        // fallback
         success = await connectViaStandardWifi(service, vciNameStr);
       }
 
       if (success) {
+        await Future.delayed(const Duration(seconds: 2));
+        comm.clearBuffer();
+
         final terminal = Get.isRegistered<TerminalController>()
             ? Get.find<TerminalController>()
             : Get.put(TerminalController());
@@ -137,14 +173,48 @@ RxString selectedVciFromNav = "".obs;
         terminal.dongleComm = dongleComm;
         terminal.isRp1210.value = isRP1210;
         terminal.firmwaron.value = vciNameStr;
+        terminal.clearLogs();
 
         Get.toNamed(Routes.terminalScreen);
+      } else {
+        // --- SHOW ERROR POPUP INSTEAD OF SNACKBAR ---
+        _showErrorDialog(service.name, service.ip);
       }
     } catch (e) {
-      print("❌ Connection Exception: $e");
+      _showErrorDialog("Exception", e.toString());
     } finally {
       isLoading.value = false;
     }
+  }
+
+  void _showErrorDialog(String title, String message) {
+    Get.dialog(
+      AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+        title: Row(
+          children: [
+            const Icon(Icons.error_outline, color: Colors.red),
+            const SizedBox(width: 10),
+            const Text("Connection Failed"),
+          ],
+        ),
+        content: Text(
+          "Could not connect to $title at $message.\n\n"
+          "Possible reasons:\n"
+          "• VCI is busy with another device\n"
+          "• Phone is on the wrong WiFi network\n"
+          "• VCI port is not responding",
+          style: const TextStyle(fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(),
+            child: const Text("RETRY", style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+      barrierDismissible: false, // User must click Retry to close
+    );
   }
 
   Future<void> disconnectDevice() async {
